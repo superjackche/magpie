@@ -11,12 +11,12 @@ window.pmStop = () => clearTimeout(pmTimer);
 window.pmFill = function (r, name) {
   const sr = el("div", "row pref");
   sr.id = "pmScoreRow";
-  let tries = 0;
+  let tries = 0, editRemote = false;
   const draw = (m) => {
     if (!r.isConnected) return;
     const who = el("div", "who");
-    who.append(name(), el("div", m && (m.on || m.installed || !m.supported || pmBusy(m) || m.error || m.models?.some((x) => x.error)) ? "sub say" : "sub", pmSub(m)));
-    r.replaceChildren(who, m?.supported || m?.installed || m?.managedWeights === false ? pmVal(m, act) : el("div", "val"));
+    who.append(name(), el("div", m && (m.on || m.installed || !m.supported || m.remote || pmBusy(m) || m.error || m.models?.some((x) => x.error)) ? "sub say" : "sub", pmSub(m)));
+    r.replaceChildren(who, m?.supported || m?.installed || m?.managedWeights === false ? pmVal(m, handleAct) : el("div", "val"));
     if (m && (m.supported || m.installed) && m.defaultScore) {
       const sw = el("div", "who");
       sw.append(el("div", "name", t("Confidence threshold")), el("div", "sub", t("What the model is less sure of goes as written. Higher masks less, with fewer false alarms")));
@@ -25,15 +25,36 @@ window.pmFill = function (r, name) {
       sr.replaceChildren(sw, sv);
       if (!sr.isConnected) r.after(sr);
     } else sr.remove();
-    window.pmFolder(r, sr, m, act);
+    window.pmFolder(r, sr, m, act, {
+      editRemote,
+      onRemoteSaved: (next, wantPick) => {
+        editRemote = false;
+        pmState = next;
+        draw(next);
+        if (wantPick && next.remoteURL) act("pick", "remote");
+      },
+    });
     clearTimeout(pmTimer);
     // a download's progress, and where pf-serve runs once it has started
-    const starting = m?.on && m.installed && !m.running && !m.failed && tries++ < 30;
+    const starting = m?.on && m.installed && !m.running && !m.failed && !m.remote && tries++ < 30;
     // and the GPUs, while pf-serve lists them
     if (pmBusy(m) || starting || m?.moving || m?.listing) pmTimer = setTimeout(load, 1000);
   };
   const load = () => api("privacy-model").then((m) => { pmState = m; draw(m); }).catch(() => {});
   const act = (doing, model, score, dir, device) => { tries = 0; api("privacy-model", { do: doing, model, score, dir, device }).then((m) => { pmState = m; draw(m); }).catch((e) => { statusTErr(e); load(); }); };
+  const handleAct = (doing, model, score, dir, device) => {
+    if (doing === "pick" && model === "remote") {
+      const picked = (pmState?.models || []).find((x) => x.model === "remote");
+      if (!picked?.installed) {
+        editRemote = true;
+        if (!pmState?.on) act("pick", "remote");
+        else draw(pmState);
+        return;
+      }
+    }
+    if (doing === "pick" && model !== "remote") editRemote = false;
+    act(doing, model, score, dir, device);
+  };
   draw(pmState);
   load();
 };
@@ -63,7 +84,7 @@ const pmVal = window.pmVal = function (m, act, o = {}) {
 };
 // the local models to pick from (pii.Models), by the app's menu: what
 // each is, its size and whether it is downloaded
-const PM_MODELS = window.PM_MODELS = { "astrlink-guard": ["AstrLink Guard", "Chinese and English, few false alarms in code"], "privacy-filter": ["Privacy Filter", "OpenAI's, masks more ordinary values in code"] };
+const PM_MODELS = window.PM_MODELS = { "astrlink-guard": ["AstrLink Guard", "Chinese and English, few false alarms in code"], "privacy-filter": ["Privacy Filter", "OpenAI's, masks more ordinary values in code"], remote: ["Remote server", "Runs on another magpie on your local network"] };
 // pmBusy is the model downloading (the one picked while another masks, too)
 const pmBusy = (m) => (m?.models || []).find((x) => x.downloading) || (m?.downloading ? m : null);
 function pmPick(m, pick, option = pmModelOption) {
@@ -71,7 +92,7 @@ function pmPick(m, pick, option = pmModelOption) {
   b.type = "button";
   menuOpener(b);
   b.title = t("The local model");
-  b.append(el("span", "", m.name || (PM_MODELS[m.model] || [m.model])[0]), svg(CHEV, 11, 1.6));
+  b.append(el("span", "", m.remote ? t("Remote server") : (m.name || (PM_MODELS[m.model] || [m.model])[0])), svg(CHEV, 11, 1.6));
   b.onclick = (e) => {
     e.stopPropagation();
     if (b.classList.contains("open")) return closeProtoMenu();
@@ -103,6 +124,8 @@ function pmScore(m, pick) {
 function pmSub(m) {
   const about = t("Names, addresses and passwords no rule can find, found by a model that runs on this computer");
   if (!m) return about;
+  // remote masking server (pii/remote.go)
+  if (m.remote && !m.installed) return t("Not configured: set a remote magpie server URL below");
   // a plugin's model (pii/external.go): its files are the user's
   if (m.managedWeights === false && !m.installed) return t("Not available: its plugin is off, or its files are gone");
   if (!m.supported && !m.installed) return t("Not available on this system yet");
@@ -111,6 +134,15 @@ function pmSub(m) {
   const bad = (m.models || []).find((x) => x.error) || (m.error ? m : null);
   if (bad) return t("The download stopped: {error}", { error: bad.error });
   if (m.on && m.failed) return m.chosen ? t("The model didn't answer, so requests are held back: {error}", { error: m.failed }) : t("The model didn't answer, so the rules mask requests alone: {error}", { error: m.failed });
+  if (m.remote) {
+    if (m.on && m.running) {
+      if (m.gpu && m.device) return t("On, remote ({host}, GPU: {device})", { host: m.remoteHost, device: m.device });
+      if (m.via) return t("On, remote ({host}, {via})", { host: m.remoteHost, via: m.via });
+      return t("On, remote ({host})", { host: m.remoteHost });
+    }
+    if (m.on) return t("On, remote ({host}): connects with the next request", { host: m.remoteHost });
+    return t("Off. Remote server: {host}", { host: m.remoteHost });
+  }
   if (m.on && m.running) {
     if (m.gpu) return t("On, on the GPU ({device})", { device: m.device });
     // AstrLink Guard on an Intel NPU (Level Zero) or a Mac (CoreML)

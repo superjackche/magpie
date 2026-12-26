@@ -425,10 +425,23 @@ type Settings struct {
 	// is pf-serve's own pick, "cpu" the CPU, else a GPU by its ggml id
 	// ("Vulkan1"; gunmu0721 on X: it filled the small card his display
 	// is on and lagged). This computer's, as its GPUs are.
-	RedactModelDevice string          `json:"redactModelDevice,omitempty"`
-	RedactPersonal    bool            `json:"redactPersonal,omitempty"`
-	RedactKinds       map[string]bool `json:"redactKinds,omitempty"`
-	RedactWords       []string        `json:"redactWords,omitempty"`
+	RedactModelDevice string `json:"redactModelDevice,omitempty"`
+	// RedactModelRemoteURL is another magpie on the local network (or over
+	// HTTPS) that runs Settings → Privacy & Security's masking model for
+	// this computer when RedactModelName is pii.Remote (#5472, #3578).
+	// This computer's own (KeepOwn): another machine's address differs.
+	RedactModelRemoteURL string `json:"redactModelRemoteURL,omitempty"`
+	// RedactModelRemoteKey is the gateway API key sent as a Bearer token to
+	// RedactModelRemoteURL. This computer's own (KeepOwn), omitted from
+	// backups, and never sent back to the Settings page.
+	RedactModelRemoteKey string `json:"redactModelRemoteKey,omitempty"`
+	// RedactModelRemoteModel is the local model id asked of
+	// RedactModelRemoteURL: "" uses the server's own chosen local model.
+	// This computer's own (KeepOwn).
+	RedactModelRemoteModel string          `json:"redactModelRemoteModel,omitempty"`
+	RedactPersonal         bool            `json:"redactPersonal,omitempty"`
+	RedactKinds            map[string]bool `json:"redactKinds,omitempty"`
+	RedactWords            []string        `json:"redactWords,omitempty"`
 	// RedactWordsAnyCase matches RedactWords in any case (ZoeCats on
 	// Discord); off, the default, a word is matched as written.
 	RedactWordsAnyCase bool `json:"redactWordsAnyCase,omitempty"`
@@ -2873,6 +2886,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.RedactModelOff, s.RedactModelAuto = cur.RedactModelOff, cur.RedactModelAuto
 	s.RedactModelDir = cur.RedactModelDir       // a folder of this computer's
 	s.RedactModelDevice = cur.RedactModelDevice // a GPU of this computer's
+	s.RedactModelRemoteURL, s.RedactModelRemoteKey, s.RedactModelRemoteModel = cur.RedactModelRemoteURL, cur.RedactModelRemoteKey, cur.RedactModelRemoteModel
 	s.ImageReaderSystem = cur.ImageReaderSystem // as PP-OCR's download is
 	s.ClaudeRunsMost = cur.ClaudeRunsMost
 	s.ClaudeCodeNoDownload = cur.ClaudeCodeNoDownload
@@ -3844,6 +3858,27 @@ func SetRedactModelDevice(device string) error {
 	defer lockFile()()
 	s := load()
 	s.RedactModelDevice = device
+	return save(s, false)
+}
+
+// SetRedactModelRemote keeps the remote masking server's address, optional
+// model id and gateway API key. A nil key keeps the saved key when rawURL
+// matches the saved URL, and clears it when rawURL changes or is cleared, so
+// a saved key never follows a new server.
+func SetRedactModelRemote(rawURL, model string, key *string) error {
+	defer lockFile()()
+	s := load()
+	sameURL := strings.TrimRight(strings.TrimSpace(s.RedactModelRemoteURL), "/") == strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	s.RedactModelRemoteURL = rawURL
+	s.RedactModelRemoteModel = model
+	switch {
+	case rawURL == "":
+		s.RedactModelRemoteKey = ""
+	case key != nil:
+		s.RedactModelRemoteKey = *key
+	case !sameURL:
+		s.RedactModelRemoteKey = ""
+	}
 	return save(s, false)
 }
 

@@ -632,3 +632,45 @@ func TestImageReaderSystemKept(t *testing.T) {
 		t.Fatalf("cleared: %v", err)
 	}
 }
+
+func TestRedactModelRemoteKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	key := "sk-remote-secret-1"
+	if err := SetRedactModelRemote("http://192.168.1.50:3999", "astrlink-guard", &key); err != nil {
+		t.Fatal(err)
+	}
+	cur := Load()
+	if cur.RedactModelRemoteURL != "http://192.168.1.50:3999" || cur.RedactModelRemoteKey != key || cur.RedactModelRemoteModel != "astrlink-guard" {
+		t.Fatalf("not saved: %q %q %q", cur.RedactModelRemoteURL, cur.RedactModelRemoteKey, cur.RedactModelRemoteModel)
+	}
+	// KeepOwn preserves this machine's own remote server settings across sync.
+	from := Settings{RedactModelRemoteURL: "http://10.0.0.9:3999", RedactModelRemoteKey: "other-key", RedactModelRemoteModel: "privacy-filter"}
+	from.KeepOwn(cur)
+	if from.RedactModelRemoteURL != cur.RedactModelRemoteURL || from.RedactModelRemoteKey != key || from.RedactModelRemoteModel != "astrlink-guard" {
+		t.Fatalf("sync overwrote remote settings: %+v", from)
+	}
+	// Updating model on same URL with nil key preserves saved key.
+	if err := SetRedactModelRemote("http://192.168.1.50:3999", "privacy-filter", nil); err != nil {
+		t.Fatal(err)
+	}
+	cur = Load()
+	if cur.RedactModelRemoteKey != key || cur.RedactModelRemoteModel != "privacy-filter" {
+		t.Fatalf("same-URL nil key lost key: %q %q", cur.RedactModelRemoteKey, cur.RedactModelRemoteModel)
+	}
+	// Changing URL with nil key clears the old server's key so it never follows a new host.
+	if err := SetRedactModelRemote("http://192.168.1.60:3999", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	cur = Load()
+	if cur.RedactModelRemoteKey != "" || cur.RedactModelRemoteURL != "http://192.168.1.60:3999" {
+		t.Fatalf("changed URL carried old key: %q %q", cur.RedactModelRemoteURL, cur.RedactModelRemoteKey)
+	}
+	// Clearing URL clears key and model.
+	if err := SetRedactModelRemote("", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	cur = Load()
+	if cur.RedactModelRemoteURL != "" || cur.RedactModelRemoteKey != "" || cur.RedactModelRemoteModel != "" {
+		t.Fatalf("not cleared: %+v", cur)
+	}
+}

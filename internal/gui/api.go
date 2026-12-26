@@ -1199,6 +1199,7 @@ func settingsState() settingsJSON {
 		s.UpdateHookHost, s.UpdateHookTokenSet, s.UpdateHookEnv = h.Host(), h.Token != "", h.Env
 	}
 	s.UpdateHook, s.UpdateHookToken = "", ""
+	s.RedactModelRemoteKey = ""
 	s.UpdateHookShow = inContainer()
 	// the GitHub token, masked, and where the library's requests take one
 	// from: Settings, or the environment variable named
@@ -4735,6 +4736,7 @@ func stateSettings(s settings.Settings) settings.Settings {
 	s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = "", "", ""
 	s.NtfyTopic, s.NtfyToken = "", ""
 	s.UpdateHook, s.UpdateHookToken = "", ""
+	s.RedactModelRemoteKey = ""
 	return s
 }
 

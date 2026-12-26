@@ -745,3 +745,22 @@ func TestSkillCheckOffKeptUnlessSent(t *testing.T) {
 		t.Error("off by default")
 	}
 }
+
+func TestRedactModelRemoteIsNotASettingsSave(t *testing.T) {
+	cur := settings.Defaults()
+	cur.RedactModelRemoteURL = "http://192.168.1.50:3999"
+	cur.RedactModelRemoteKey = "sk-remote-secret"
+	cur.RedactModelRemoteModel = "astrlink-guard"
+	for _, body := range []string{
+		`{"theme":"dark"}`,
+		`{"theme":"dark","redactModelRemoteURL":"http://10.0.0.9:3999","redactModelRemoteKey":"attacker-key","redactModelRemoteModel":"privacy-filter"}`,
+	} {
+		in, err := Merge([]byte(body), cur, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.RedactModelRemoteURL != cur.RedactModelRemoteURL || in.RedactModelRemoteKey != cur.RedactModelRemoteKey || in.RedactModelRemoteModel != cur.RedactModelRemoteModel {
+			t.Fatalf("%s altered remote model settings: %q %q %q", body, in.RedactModelRemoteURL, in.RedactModelRemoteKey, in.RedactModelRemoteModel)
+		}
+	}
+}

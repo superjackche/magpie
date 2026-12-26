@@ -286,6 +286,7 @@ func TestAutoBackupHoldsNoSecrets(t *testing.T) {
 	s.PluginProxy = "socks5://user:plugin-SYNTHETIC-pass@10.0.0.2:1080"
 	s.UpdateProxy = "socks5://user:update-SYNTHETIC-pass@10.0.0.3:1080"
 	s.SyncProxy = "socks5://user:sync-SYNTHETIC-pass@10.0.0.4:1080"
+	s.RedactModelRemoteURL, s.RedactModelRemoteKey = "http://192.168.1.50:3999", "remote-pii-SYNTHETIC-key"
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}

@@ -5610,6 +5610,12 @@ body.panel #find { display: none; }
 .prefs .row.pref > .val.pm-val > .pm-model { min-width: 0; max-width: 100%; }
 .prefs .row.pref > .val.pm-val > .pm-model > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .prefs .row.pref > .val.pm-val > .segs { margin-left: 0; }
+.prefs .row.pref.pm-remote { flex-wrap: wrap; row-gap: 8px; }
+.prefs .row.pref.pm-remote > .who { flex: 1 1 14em; min-width: 0; }
+.prefs .row.pref > .val.pm-remote-val { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 100%; }
+.pm-remote-inputs, .pm-remote-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; max-width: 100%; }
+.pm-remote-inputs input { width: 210px; max-width: 100%; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--input-bg, var(--card)); color: var(--fg); font-size: 12px; }
+body.web .prefs .row.pref > .val.pm-remote-val, body.web .pm-remote-inputs, body.web .pm-remote-actions { align-items: flex-start; justify-content: flex-start; }
 /* Privacy › how it's found: the rules, always on while anything is masked,
    and the local model, which says why it can't be used while nothing is */
 .static-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--pill); white-space: nowrap; }

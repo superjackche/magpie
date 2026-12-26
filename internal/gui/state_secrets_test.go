@@ -23,6 +23,7 @@ func TestStateSendsNoCredentials(t *testing.T) {
 	const poToken, poUser = "aStatePushoverTokenForTests001", "uStatePushoverUserKeyForTest01"
 	const ding, dingSec, sck = "https://oapi.dingtalk.com/robot/send?access_token=stateDingTalkToken0123", "SECstateDingTalkSecret0123", "SCT1TstateServerChanKey0123"
 	const ntTopic, ntToken = "stateNtfyTopic0123", "tk_stateNtfyToken0123"
+	const remotePIIKey = "sk-magpie-remotepiikey0123"
 	h := Handler(nil, nil)
 	call := func(method, path, body string) string {
 		t.Helper()
@@ -43,15 +44,16 @@ func TestStateSendsNoCredentials(t *testing.T) {
 	s.PushoverToken, s.PushoverUser = poToken, poUser
 	s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = ding, dingSec, sck
 	s.NtfyServer, s.NtfyTopic, s.NtfyToken = "https://ntfy.example.com", ntTopic, ntToken
+	s.RedactModelRemoteURL, s.RedactModelRemoteKey = "http://192.168.1.50:3999", remotePIIKey
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/state", "/api/state?last=1"} {
+	for _, path := range []string{"/api/state", "/api/state?last=1", "/api/settings"} {
 		body := call("GET", path, "")
 		if path == "/api/state?last=1" && body == "null\n" {
 			t.Fatal("no state was kept for the next start")
 		}
-		for _, secret := range []string{pass, lan, bark, gh, tg, dc, "state-discord-hook", poToken, poUser, "stateDingTalkToken0123", dingSec, sck, ntTopic, ntToken} {
+		for _, secret := range []string{pass, lan, bark, gh, tg, dc, "state-discord-hook", poToken, poUser, "stateDingTalkToken0123", dingSec, sck, ntTopic, ntToken, remotePIIKey} {
 			if strings.Contains(body, secret) {
 				t.Errorf("%s carries %q", path, secret)
 			}
@@ -59,7 +61,7 @@ func TestStateSendsNoCredentials(t *testing.T) {
 	}
 	if s := settings.Load(); s.Proxies[0].Pass != pass || s.LANKey != lan || s.BarkKey != bark || s.GitHubToken != gh || s.TelegramToken != tg || s.DiscordWebhook != dc || s.PushoverToken != poToken || s.PushoverUser != poUser ||
 		s.DingTalkWebhook != ding || s.DingTalkSecret != dingSec || s.ServerChanKey != sck ||
-		s.NtfyTopic != ntTopic || s.NtfyToken != ntToken {
+		s.NtfyTopic != ntTopic || s.NtfyToken != ntToken || s.RedactModelRemoteKey != remotePIIKey {
 		t.Fatal("the credentials on disk were changed")
 	}
 }

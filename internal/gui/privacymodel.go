@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/pii"
@@ -37,12 +38,16 @@ type privacyModelJSON struct {
 	Listing      bool         `json:"listing,omitempty"`
 	MinScore     float64      `json:"minScore"`
 	DefaultScore float64      `json:"defaultScore"`
+	// Remote masking server config (key itself is never sent back).
+	RemoteURL    string       `json:"remoteURL,omitempty"`
+	RemoteHasKey bool         `json:"remoteHasKey,omitempty"`
+	RemoteModel  string       `json:"remoteModel,omitempty"`
 	Models       []pii.Status `json:"models"`
 }
 
 // modelOf, models, moveState, devicesOf and setDevice are pii's; vars for
 // tests.
-var modelOf, models, moveState, devicesOf, setDevice = pii.Of, pii.Models, pii.MoveState, pii.Devices, pii.SetDevice
+var modelOf, models, moveState, devicesOf, setDevice, setRemote, probeRemote = pii.Of, pii.Models, pii.MoveState, pii.Devices, pii.SetDevice, pii.SetRemote, pii.ProbeRemote
 
 func privacyModelState() privacyModelJSON {
 	// The move's state goes first, and the folder and whether the user
@@ -59,6 +64,7 @@ func privacyModelState() privacyModelJSON {
 		out.Models = append(out.Models, m.Now())
 	}
 	out.Folder, out.FolderSet, out.Moving = tilde(pii.RootOf(st)), st.RedactModelDir != "", moving
+	out.RemoteURL, out.RemoteHasKey, out.RemoteModel = st.RedactModelRemoteURL, strings.TrimSpace(st.RedactModelRemoteKey) != "", st.RedactModelRemoteModel
 	if out.Model == pii.PrivacyFilter && out.Installed {
 		var known bool
 		out.Devices, known = devicesOf()
@@ -92,6 +98,11 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 			Dir   string  `json:"dir"`
 			// Device is do "device"'s
 			Device string `json:"device"`
+			// Remote server fields for do "remote" and "remote-test"
+			URL         string `json:"url"`
+			Key         string `json:"key"`
+			KeySet      bool   `json:"keySet"`
+			RemoteModel string `json:"remoteModel"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -128,6 +139,35 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 			err = pii.MoveTo(dir)
 		case "device":
 			err = setDevice(in.Device)
+		case "remote":
+			var keyPtr *string
+			if in.KeySet || in.Key != "" {
+				k := in.Key
+				keyPtr = &k
+			}
+			err = setRemote(in.URL, in.RemoteModel, keyPtr)
+			if err == nil && strings.TrimSpace(in.URL) == "" && st.RedactModelName == pii.Remote && st.RedactModel {
+				err = settings.SetRedactModel(false)
+			}
+		case "remote-test":
+			cfg := pii.RemoteConfig{
+				URL:   strings.TrimSpace(in.URL),
+				Key:   strings.TrimSpace(in.Key),
+				Model: strings.TrimSpace(in.RemoteModel),
+			}
+			if cfg.URL == "" {
+				cfg.URL = st.RedactModelRemoteURL
+			}
+			if !in.KeySet && cfg.Key == "" && strings.TrimRight(cfg.URL, "/") == strings.TrimRight(strings.TrimSpace(st.RedactModelRemoteURL), "/") {
+				cfg.Key = st.RedactModelRemoteKey
+			}
+			res, perr := probeRemote(r.Context(), cfg)
+			if perr != nil {
+				fail(rw, perr)
+				return
+			}
+			writeJSON(rw, map[string]any{"ok": true, "status": res})
+			return
 		case "score":
 			id := in.Model
 			if id == "" {
@@ -170,7 +210,7 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 				}
 			}
 		default:
-			err = fmt.Errorf("do is on, off, cancel, remove, pick, folder, score or device, not %q", in.Do)
+			err = fmt.Errorf("do is on, off, cancel, remove, pick, folder, score, device, remote or remote-test, not %q", in.Do)
 		}
 		if err != nil {
 			fail(rw, err)

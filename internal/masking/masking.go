@@ -138,7 +138,7 @@ func optionsOf(ctx context.Context, st settings.Settings) redact.Options {
 			o.MinScore = pii.Threshold(st.RedactModelScore, m)
 			o.Model = model(ctx, m, o.MinScore, st.RedactModel)
 			gens = append(gens, m.Generation())
-			o.NamesByModel = m.ID() == pii.AstrLinkGuard
+			o.NamesByModel = pii.HandlesNames(m)
 		} else if m.ManagesWeights() {
 			fetch(m, st.RedactModel)
 		}

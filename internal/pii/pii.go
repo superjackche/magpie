@@ -186,6 +186,12 @@ type Status struct {
 	// Emulated: AstrLink Guard runs in an x64 magpie under Windows on
 	// Arm's emulation, translated as under Rosetta
 	Emulated bool `json:"emulated,omitempty"`
+	// Remote says this model delegates inference to another magpie over
+	// HTTP(S) (pii.Remote); RemoteHost is that server's host:port for
+	// display, and RemoteModel is the model id reported by the server.
+	Remote      bool   `json:"remote,omitempty"`
+	RemoteHost  string `json:"remoteHost,omitempty"`
+	RemoteModel string `json:"remoteModel,omitempty"`
 }
 
 // Now is the model's status.
@@ -229,6 +235,7 @@ func Remove() error {
 const (
 	PrivacyFilter = "privacy-filter"
 	AstrLinkGuard = "astrlink-guard"
+	Remote        = "remote"
 )
 
 // Model is one local model.
@@ -261,6 +268,7 @@ type Model interface {
 // Models are the local models, Privacy Filter first.
 func Models() []Model {
 	models := builtInModels()
+	models = append(models, remoteModel{})
 	for _, m := range registeredPluginModels() {
 		models = append(models, refreshWeights(m))
 	}
@@ -301,6 +309,8 @@ func Of(id string) Model {
 		return pfModel{}
 	case AstrLinkGuard:
 		return guardModel{}
+	case Remote:
+		return remoteModel{}
 	}
 	if strings.HasPrefix(id, externalPrefix) {
 		for _, model := range registeredPluginModels() {
@@ -325,7 +335,7 @@ func Choose(name string, on bool) string {
 		return name
 	}
 	switch name {
-	case PrivacyFilter, AstrLinkGuard:
+	case PrivacyFilter, AstrLinkGuard, Remote:
 		return name
 	}
 	if on && !guardInstalled() && Installed() {

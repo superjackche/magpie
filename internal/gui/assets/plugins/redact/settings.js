@@ -1039,8 +1039,9 @@ featWho.redact = (line, f) => {
 function pmModelOption(x) {
   const [name, about] = PM_MODELS[x.model] || [x.model];
   let note = "";
-  if (x.managedWeights === false) note = x.installed ? "" : t("Not available: its plugin is off, or its files are gone");
+  if (x.remote) note = t(about || "") + " · " + (x.installed ? x.remoteHost : t("not configured"));
+  else if (x.managedWeights === false) note = x.installed ? "" : t("Not available: its plugin is off, or its files are gone");
   else if (!x.supported && !x.installed) note = t("Not available on this system yet");
   else note = t(about || "") + " · " + fmtBytes(x.size) + (x.installed ? " · " + t("downloaded") : "");
-  return { v: x.model, name: x.name || name, literalName: true, note };
+  return { v: x.model, name: x.remote ? t(name) : (x.name || name), literalName: true, note };
 }

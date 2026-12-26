@@ -114,11 +114,11 @@ func TestChoose(t *testing.T) {
 }
 
 func TestOfAndModels(t *testing.T) {
-	if Of(PrivacyFilter).ID() != PrivacyFilter || Of(AstrLinkGuard).ID() != AstrLinkGuard {
+	if Of(PrivacyFilter).ID() != PrivacyFilter || Of(AstrLinkGuard).ID() != AstrLinkGuard || Of(Remote).ID() != Remote {
 		t.Fatal("Of names the wrong model")
 	}
 	ms := Models()
-	if len(ms) != 2 || ms[0].ID() != PrivacyFilter || ms[1].ID() != AstrLinkGuard {
+	if len(ms) != 3 || ms[0].ID() != PrivacyFilter || ms[1].ID() != AstrLinkGuard || ms[2].ID() != Remote {
 		t.Fatalf("Models = %v", ms)
 	}
 	if !Of(AstrLinkGuard).Supported() {

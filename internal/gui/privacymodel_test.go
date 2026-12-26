@@ -508,3 +508,83 @@ func TestPrivacyModelPickPluginModel(t *testing.T) {
 		t.Fatalf("an unknown id picked: %d", rec.Code)
 	}
 }
+
+func TestPrivacyModelRemoteConfigAndProbe(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Cleanup(func() {
+		_ = pii.SetRemote("", "", nil)
+		_ = settings.SetRedactModel(false)
+	})
+
+	var probed pii.RemoteConfig
+	origProbe := probeRemote
+	probeRemote = func(_ context.Context, cfg pii.RemoteConfig) (pii.RemoteStatusResponse, error) {
+		probed = cfg
+		return pii.RemoteStatusResponse{Model: pii.AstrLinkGuard, Installed: true, Running: true, GPU: true, Device: "MTL0"}, nil
+	}
+	t.Cleanup(func() { probeRemote = origProbe })
+
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	call := func(method, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(method, "/api/privacy-model", strings.NewReader(body)))
+		return rec
+	}
+
+	// Reject LAN URL without API key.
+	if rec := call("POST", `{"do":"remote","url":"http://192.168.1.50:3999"}`); rec.Code == http.StatusOK {
+		t.Fatalf("expected error for LAN URL without key: %s", rec.Body)
+	}
+
+	// Save LAN remote server with key; response reports RemoteHasKey without leaking secret.
+	const secret = "sk-magpie-gui-remote-secret"
+	rec := call("POST", `{"do":"remote","url":"http://192.168.1.50:3999/","key":"`+secret+`","remoteModel":"astrlink-guard"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save remote: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), secret) {
+		t.Fatalf("response leaked remote API key: %s", rec.Body)
+	}
+	var st privacyModelJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.RemoteURL != "http://192.168.1.50:3999" || !st.RemoteHasKey || st.RemoteModel != pii.AstrLinkGuard {
+		t.Fatalf("unexpected state after save: %+v", st)
+	}
+
+	// Update remoteModel with blank key keeps existing key.
+	rec = call("POST", `{"do":"remote","url":"http://192.168.1.50:3999","remoteModel":"privacy-filter"}`)
+	if rec.Code != http.StatusOK || settings.Load().RedactModelRemoteKey != secret || settings.Load().RedactModelRemoteModel != pii.PrivacyFilter {
+		t.Fatalf("partial remote update failed: %d %s (saved key=%q model=%q)", rec.Code, rec.Body, settings.Load().RedactModelRemoteKey, settings.Load().RedactModelRemoteModel)
+	}
+
+	// Probe reuses saved key when URL matches and key omitted.
+	rec = call("POST", `{"do":"remote-test","url":"http://192.168.1.50:3999","remoteModel":"privacy-filter"}`)
+	if rec.Code != http.StatusOK || probed.Key != secret || probed.URL != "http://192.168.1.50:3999" {
+		t.Fatalf("remote-test failed: %d %s probed=%+v", rec.Code, rec.Body, probed)
+	}
+
+	// Picking remote once configured turns it on cleanly.
+	rec = call("POST", `{"do":"pick","model":"remote"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pick remote: %d %s", rec.Code, rec.Body)
+	}
+	if s := settings.Load(); !s.RedactModel || s.RedactModelName != pii.Remote {
+		t.Fatalf("remote not activated: on=%v name=%q", s.RedactModel, s.RedactModelName)
+	}
+
+	// Clearing remote URL turns off active remote model and clears saved key.
+	rec = call("POST", `{"do":"remote","url":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear remote: %d %s", rec.Code, rec.Body)
+	}
+	if s := settings.Load(); s.RedactModel || s.RedactModelRemoteURL != "" || s.RedactModelRemoteKey != "" {
+		t.Fatalf("clear remote did not reset state: %+v", s)
+	}
+}
